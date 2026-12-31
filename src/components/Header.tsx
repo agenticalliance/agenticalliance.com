@@ -35,6 +35,9 @@ export const Header = () => {
           <a href="/news.html" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
             News
           </a>
+          <a href="https://github.com/agenticalliance/agenticalliance.com/wiki" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
+            Wiki
+          </a>
           <Button variant="ghost" asChild>
             <a href="mailto:info@agenticalliance.com">Contact</a>
           </Button>

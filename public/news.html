@@ -8,7 +8,7 @@
   <!-- Open Graph -->
   <meta property="og:type" content="website">
   <meta property="og:title" content="Agentic News">
-  <meta property="og:description" content="Discover trending AI and machine learning projects from GitHub and Reddit.">
+  <meta property="og:description" content="Trending AI projects, discussion and papers from GitHub, Hacker News and Hugging Face.">
   <meta property="og:url" content="https://agenticalliance.com/news">
   <meta property="og:image" content="https://agenticalliance.com/images/logo.png">
   <meta property="og:site_name" content="Agentic Alliance">
@@ -16,11 +16,11 @@
   <!-- Twitter Card -->
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Agentic News">
-  <meta name="twitter:description" content="Discover trending AI and machine learning projects from GitHub and Reddit.">
+  <meta name="twitter:description" content="Trending AI projects, discussion and papers from GitHub, Hacker News and Hugging Face.">
   <meta name="twitter:image" content="https://agenticalliance.com/images/logo.png">
 
   <!-- General Meta -->
-  <meta name="description" content="Discover trending AI and machine learning projects from GitHub and Reddit.">
+  <meta name="description" content="Trending AI projects, discussion and papers from GitHub, Hacker News and Hugging Face.">
   <meta name="theme-color" content="#00e6ff">
   <link rel="icon" type="image/png" href="images/logo.png">
 
@@ -40,8 +40,10 @@
       --cyan: #00e6ff;
       --cyan-dark: #008b99;
       --github-bg: rgba(55, 65, 81, 1);
-      --reddit-bg: rgba(154, 52, 18, 0.3);
-      --reddit-text: #fb923c;
+      --hn-bg: rgba(154, 52, 18, 0.3);
+      --hn-text: #fb923c;
+      --hf-bg: rgba(133, 77, 14, 0.35);
+      --hf-text: #facc15;
     }
 
     body {
@@ -277,9 +279,14 @@
       color: #d1d5db;
     }
 
-    .post-badge.reddit {
-      background: var(--reddit-bg);
-      color: var(--reddit-text);
+    .post-badge.hn {
+      background: var(--hn-bg);
+      color: var(--hn-text);
+    }
+
+    .post-badge.hf {
+      background: var(--hf-bg);
+      color: var(--hf-text);
     }
 
     .post-description {
@@ -373,7 +380,7 @@
 
     const html = htm.bind(h);
 
-    const CACHE_KEY = 'agentic_news_cache';
+    const CACHE_KEY = 'agentic_news_cache_v2';
     const CACHE_DURATION = 30 * 60 * 1000;
 
     function timeSince(date) {
@@ -396,9 +403,18 @@
     }
 
     const sourceConfig = {
-      github: { icon: '⭐', label: 'GitHub' },
-      reddit: { icon: '👽', label: 'Reddit' }
+      github: { icon: '⭐', label: 'GitHub', weight: 1 },
+      hn: { icon: '▲', label: 'Hacker News', weight: 1 },
+      hf: { icon: '🤗', label: 'HF Papers', weight: 5 }
     };
+    const sourceKeys = Object.keys(sourceConfig);
+
+    // GitHub topics searched for new repositories.
+    const githubTopics = ['ai-agents', 'mcp', 'llm'];
+
+    // Hacker News has no AI tag, so stories are matched on their titles.
+    const aiTitlePattern = /\b(AI|LLMs?|GPT|ChatGPT|Claude|Gemini|OpenAI|Anthropic|DeepMind|Mistral|Llama|agents?|agentic|MCP|machine learning|neural|transformers?|diffusion|Codex|Copilot|Hugging ?Face|DeepSeek|Qwen|inference|prompts?)\b/i;
+    const HN_MIN_POINTS = 100;
 
     const bannedStrings = ['nft', 'crypto', 'telegram', 'clicker', 'solana', 'stealer'];
 
@@ -415,24 +431,27 @@
 
     function sortPosts(posts) {
       return [...posts].sort((p1, p2) => {
-        const key = p => p.source === 'reddit' ? p.stars * 0.3 : p.stars;
+        const key = p => p.stars * (sourceConfig[p.source]?.weight ?? 1);
         return key(p2) - key(p1);
       });
     }
 
     async function fetchGitHub() {
+      const seen = new Set();
       const posts = [];
       const weekAgo = getDateDaysAgo(7);
 
-      for (let page = 1; page <= 2; page++) {
+      for (const topic of githubTopics) {
         try {
           const res = await fetch(
-            `https://api.github.com/search/repositories?q=language:python+created:>${weekAgo}&sort=stars&order=desc&per_page=100&page=${page}`
+            `https://api.github.com/search/repositories?q=topic:${topic}+created:>${weekAgo}&sort=stars&order=desc&per_page=50`
           );
           if (!res.ok) throw new Error(`GitHub API error: ${res.status}`);
           const data = await res.json();
 
           for (const repo of data.items || []) {
+            if (seen.has(repo.id)) continue;
+            seen.add(repo.id);
             posts.push({
               id: `gh_${repo.id}`,
               source: 'github',
@@ -445,41 +464,70 @@
             });
           }
         } catch (e) {
-          console.error('GitHub fetch error:', e);
-          break;
+          console.error(`GitHub topic:${topic} fetch error:`, e);
         }
       }
       return posts;
     }
 
-    async function fetchReddit() {
-      const subreddits = ['machinelearning', 'LocalLLaMA', 'StableDiffusion'];
+    async function fetchHackerNews() {
+      const posts = [];
+      const weekAgo = Math.floor(Date.now() / 1000) - 7 * 86400;
+      const params = new URLSearchParams({
+        tags: 'story',
+        numericFilters: `created_at_i>${weekAgo},points>${HN_MIN_POINTS}`,
+        hitsPerPage: '1000'
+      });
+
+      try {
+        const res = await fetch(`https://hn.algolia.com/api/v1/search?${params}`);
+        if (!res.ok) throw new Error(`Hacker News API error: ${res.status}`);
+        const data = await res.json();
+
+        for (const hit of data.hits || []) {
+          if (!hit.title || !aiTitlePattern.test(hit.title)) continue;
+          const discussion = `https://news.ycombinator.com/item?id=${hit.objectID}`;
+          posts.push({
+            id: `hn_${hit.objectID}`,
+            source: 'hn',
+            username: hit.author,
+            name: hit.title,
+            stars: hit.points || 0,
+            description: `${hit.author} on Hacker News · ${hit.num_comments || 0} comments`,
+            url: hit.url || discussion,
+            created_at: hit.created_at
+          });
+        }
+      } catch (e) {
+        console.error('Hacker News fetch error:', e);
+      }
+      return posts;
+    }
+
+    async function fetchHuggingFace() {
       const posts = [];
 
-      for (const sub of subreddits) {
-        try {
-          const res = await fetch(
-            `https://www.reddit.com/r/${sub}/top.json?t=week&limit=50`
-          );
-          if (!res.ok) continue;
-          const data = await res.json();
+      try {
+        const res = await fetch('https://huggingface.co/api/daily_papers?limit=100');
+        if (!res.ok) throw new Error(`Hugging Face API error: ${res.status}`);
+        const data = await res.json();
 
-          for (const item of data.data?.children || []) {
-            const post = item.data;
-            posts.push({
-              id: `rd_${post.id}`,
-              source: 'reddit',
-              username: post.author,
-              name: post.title,
-              stars: post.score,
-              description: `/r/${post.subreddit}`,
-              url: `https://reddit.com${post.permalink}`,
-              created_at: new Date(post.created_utc * 1000).toISOString()
-            });
-          }
-        } catch (e) {
-          console.error(`Reddit r/${sub} fetch error:`, e);
+        for (const item of data || []) {
+          const paper = item.paper;
+          if (!paper?.id) continue;
+          posts.push({
+            id: `hf_${paper.id}`,
+            source: 'hf',
+            username: 'Hugging Face',
+            name: item.title || paper.title,
+            stars: paper.upvotes || 0,
+            description: `Hugging Face Daily Papers · arXiv:${paper.id}`,
+            url: `https://huggingface.co/papers/${paper.id}`,
+            created_at: item.publishedAt || paper.publishedAt
+          });
         }
+      } catch (e) {
+        console.error('Hugging Face fetch error:', e);
       }
       return posts;
     }
@@ -506,9 +554,9 @@
 
     function Post({ post, index }) {
       const cfg = sourceConfig[post.source];
-      const isRepo = post.source !== 'reddit';
+      const isRepo = post.source === 'github';
       const title = isRepo ? `${post.username}/${post.name}` : post.name;
-      const description = isRepo ? post.description : `${post.username} on ${post.description}`;
+      const description = post.description;
 
       return html`
         <article class="post">
@@ -534,11 +582,11 @@
     }
 
     function LoadingProgress({ progress }) {
-      const sources = ['github', 'reddit'];
+      const sources = sourceKeys;
       return html`
         <div class="loading">
           <div class="loading-spinner"></div>
-          <p>Fetching the latest ML projects...</p>
+          <p>Fetching the latest AI projects, discussion and papers...</p>
           <div class="progress">
             ${sources.map(s => {
               const status = progress[s];
@@ -560,7 +608,7 @@
       const [loading, setLoading] = useState(true);
       const [progress, setProgress] = useState({});
       const [filter, setFilter] = useState('past_week');
-      const [sources, setSources] = useState(['github', 'reddit']);
+      const [sources, setSources] = useState(sourceKeys);
       const [cacheAge, setCacheAge] = useState(null);
       const [error, setError] = useState(null);
 
@@ -577,18 +625,15 @@
 
         setLoading(true);
         setError(null);
-        setProgress({ github: 'pending', reddit: 'pending' });
+        setProgress(Object.fromEntries(sourceKeys.map(s => [s, 'loading'])));
 
-        const results = [];
-
-        setProgress(p => ({ ...p, github: 'loading' }));
-        const gh = await fetchGitHub();
-        results.push(...gh);
-        setProgress(p => ({ ...p, github: 'done', reddit: 'loading' }));
-
-        const rd = await fetchReddit();
-        results.push(...rd);
-        setProgress(p => ({ ...p, reddit: 'done' }));
+        const fetchers = { github: fetchGitHub, hn: fetchHackerNews, hf: fetchHuggingFace };
+        const batches = await Promise.all(sourceKeys.map(async s => {
+          const posts = await fetchers[s]();
+          setProgress(p => ({ ...p, [s]: 'done' }));
+          return posts;
+        }));
+        const results = batches.flat();
 
         if (results.length === 0) {
           setError('Failed to fetch posts. Try refreshing.');
@@ -610,7 +655,7 @@
 
         return sortPosts(
           allPosts
-            .filter(p => sources.includes(p.source))
+            .filter(p => sourceConfig[p.source] && sources.includes(p.source))
             .filter(p => new Date(p.created_at) >= cutoff)
             .filter(filterPost)
         );
@@ -634,6 +679,7 @@
             <nav class="nav-links">
               <a href="/">Home</a>
               <a href="/news.html" class="active">News</a>
+              <a href="https://github.com/agenticalliance/agenticalliance.com/wiki">Wiki</a>
               <a href="mailto:info@agenticalliance.com">Contact</a>
             </nav>
           </div>
@@ -642,7 +688,7 @@
         <section class="hero">
           <div class="container">
             <h1>Agentic News</h1>
-            <p>Trending AI & ML projects from GitHub and Reddit</p>
+            <p>Trending AI projects, discussion and papers from GitHub, Hacker News and Hugging Face</p>
           </div>
         </section>
 
