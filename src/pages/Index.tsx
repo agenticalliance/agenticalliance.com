@@ -72,7 +72,7 @@ const Index = () => {
           <h2 className="text-3xl font-semibold mb-4">Start Building Today</h2>
           <p className="text-lg text-gray-300 mb-8">Join the pioneers defining the future of Agentic AI</p>
           <a
-            href="https://github.com/agenticalliance/agenticalliance.com"
+            href="https://github.com/agenticalliance/agenticalliance.github.io"
             target="_blank" 
             rel="noopener noreferrer"
             className="button inline-block px-10 py-3 bg-cyan-400 text-black rounded-full font-bold hover:opacity-90 transition-opacity"

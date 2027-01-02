@@ -32,10 +32,10 @@ export const Header = () => {
         </a>
 
         <nav className="flex items-center gap-6">
-          <a href="/news.html" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
+          <a href="/newsfeed/" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
             News
           </a>
-          <a href="https://github.com/agenticalliance/agenticalliance.com/wiki" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
+          <a href="https://github.com/agenticalliance/agenticalliance.github.io/wiki" className="text-sm font-medium text-muted-foreground hover:text-cyan-400 transition-colors">
             Wiki
           </a>
           <Button variant="ghost" asChild>
